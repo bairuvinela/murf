@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Voice Mental Health Assistant</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            max-width: 900px;
+            margin: 0 auto;
+            padding: 20px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+        }
+        .container {
+            background: white;
+            padding: 40px;
+            border-radius: 15px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.2);
+        }
+        h1 {
+            color: #2c3e50;
+            text-align: center;
+            margin-bottom: 10px;
+        }
+        .subtitle {
+            text-align: center;
+            color: #7f8c8d;
+            margin-bottom: 30px;
+        }
+        .language-selector {
+            text-align: center;
+            margin-bottom: 25px;
+        }
+        .language-selector label {
+            font-weight: bold;
+            margin-right: 10px;
+            color: #2c3e50;
+        }
+        .language-selector select {
+            padding: 10px 15px;
+            font-size: 16px;
+            border: 2px solid #667eea;
+            border-radius: 5px;
+            background-color: white;
+            cursor: pointer;
+            color: #2c3e50;
+        }
+        .voice-controls {
+            text-align: center;
+            margin: 30px 0;
+        }
+        button {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            padding: 15px 35px;
+            font-size: 16px;
+            border-radius: 8px;
+            cursor: pointer;
+            margin: 10px;
+            transition: all 0.3s;
+            font-weight: bold;
+        }
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.4);
+        }
+        button:disabled {
+            background: #bdc3c7;
+            cursor: not-allowed;
+            transform: none;
+        }
+        .status {
+            text-align: center;
+            margin: 20px 0;
+            font-weight: bold;
+            font-size: 18px;
+            color: #667eea;
+            min-height: 30px;
+        }
+        .pulse {
+            display: inline-block;
+            animation: pulse 1.5s infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🗣️ Mental Health Voice Assistant</h1>
+        <p class="subtitle">Talk in your preferred language • Get supportive responses</p>
+
+        <div class="language-selector">
+            <label for="language-select">Language:</label>
+            <select id="language-select">
+                <option value="en">🇬🇧 English</option>
+                <option value="hi">🇮🇳 हिंदी (Hindi)</option>
+                <option value="te">🇮🇳 తెలుగు (Telugu)</option>
+            </select>
+        </div>
+
+        <div class="voice-controls">
+            <button id="startBtn">🎤 Start Listening</button>
+            <button id="stopBtn" disabled>⏹️ Stop Listening</button>
+        </div>
+
+        <div id="status" class="status">Click "Start Listening" to begin our conversation</div>
+    </div>
+
+    <script>
+        const startBtn = document.getElementById('startBtn');
+        const stopBtn = document.getElementById('stopBtn');
+        const status = document.getElementById('status');
+        const languageSelect = document.getElementById('language-select');
+
+        let recognition;
+        let isListening = false;
+        let isProcessing = false;
+        let currentLanguage = 'en';
+
+        // Check if Web Speech API is supported
+        if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
+            const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+            recognition = new SpeechRecognition();
+            recognition.continuous = false;
+            recognition.interimResults = false;
+
+            // Set language for speech recognition
+            function updateRecognitionLanguage() {
+                const languageMap = {
+                    'en': 'en-US',
+                    'hi': 'hi-IN',
+                    'te': 'te-IN'
+                };
+                recognition.lang = languageMap[currentLanguage] || 'en-US';
+            }
+
+            recognition.onstart = () => {
+                isListening = true;
+                status.innerHTML = '<span class="pulse">🎤 I\'m listening...</span>';
+                startBtn.disabled = true;
+                stopBtn.disabled = false;
+            };
+
+            recognition.onresult = async (event) => {
+                const transcript = event.results[0][0].transcript;
+                status.innerHTML = '<span class="pulse">🤔 Processing what you said...</span>';
+                isProcessing = true;
+
+                try {
+                    // Get AI response in selected language
+                    const response = await fetch('/get-response', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ message: transcript, language: currentLanguage })
+                    });
+                    const data = await response.json();
+
+                    // Generate voice response
+                    status.innerHTML = '<span class="pulse">🗣️ Responding...</span>';
+                    const voiceResponse = await fetch('/generate-voice', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ 
+                            text: data.response,
+                            voice: getVoiceForLanguage(currentLanguage)
+                        })
+                    });
+                    const voiceData = await voiceResponse.json();
+
+                    if (voiceData.audioUrl) {
+                        await playAudio(voiceData.audioUrl);
+                        status.innerHTML = '<span class="pulse">🎧 Response playing...</span>';
+                        
+                        // After response, automatically start listening again
+                        setTimeout(() => {
+                            if (!isProcessing) {
+                                recognition.start();
+                            }
+                        }, 1500);
+                    }
+                } catch (error) {
+                    console.error('Error:', error);
+                    status.innerHTML = '😔 Sorry, I had trouble responding. Let\'s try again.';
+                    setTimeout(() => {
+                        recognition.start();
+                    }, 2000);
+                } finally {
+                    isProcessing = false;
+                }
+            };
+
+            recognition.onend = () => {
+                isListening = false;
+                if (!isProcessing) {
+                    status.textContent = 'Ready to listen again...';
+                    startBtn.disabled = false;
+                    stopBtn.disabled = true;
+                }
+            };
+
+            recognition.onerror = (event) => {
+                console.error('Speech recognition error:', event.error);
+                status.textContent = '😢 I didn\'t catch that. Let\'s try again.';
+                startBtn.disabled = false;
+                stopBtn.disabled = true;
+                isProcessing = false;
+            };
+
+            // Update language when changed
+            languageSelect.addEventListener('change', (e) => {
+                currentLanguage = e.target.value;
+                updateRecognitionLanguage();
+                status.textContent = `Language changed to ${currentLanguage === 'en' ? 'English' : currentLanguage === 'hi' ? 'हिंदी' : 'తెలుగు'}. Click "Start Listening" to continue.`;
+            });
+
+            updateRecognitionLanguage();
+        } else {
+            status.textContent = '❌ Voice recognition not supported in this browser. Please use Chrome, Edge, or Safari.';
+            startBtn.disabled = true;
+        }
+
+        startBtn.addEventListener('click', () => {
+            if (recognition && !isProcessing) {
+                status.textContent = '';
+                recognition.start();
+            }
+        });
+
+        stopBtn.addEventListener('click', () => {
+            if (recognition && isListening) {
+                recognition.stop();
+            }
+        });
+
+        function getVoiceForLanguage(lang) {
+            const voices = {
+                'en': 'en-US-alina',
+                'hi': 'en-UK-hazel',
+                'te': 'en-US-alina'
+            };
+            return voices[lang] || voices['en'];
+        }
+
+        function playAudio(url) {
+            return new Promise((resolve) => {
+                const audio = new Audio(url);
+                audio.onended = () => {
+                    status.innerHTML = '<span class="pulse">👂 Listening ready...</span>';
+                    resolve();
+                };
+                audio.onerror = () => {
+                    console.error('Audio playback error');
+                    status.textContent = 'Audio playback error. Retrying...';
+                    resolve();
+                };
+                audio.play().catch(err => {
+                    console.error('Error playing audio:', err);
+                    resolve();
+                });
+            });
+        }
+    </script>
+</body>
+</html>
